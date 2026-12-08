@@ -2,9 +2,7 @@
 RAG test: WebBaseLoader -> split -> HF embeddings -> Pinecone -> Groq LLM.
 
 Install:
-    pip install langchain langchain-community langchain-huggingface langchain-pinecone \
-                langchain-groq langchain-text-splitters pinecone sentence-transformers \
-                python-dotenv beautifulsoup4
+    pip install -r requirements.txt
 
 .env file:
     GROQ_API_KEY=...
@@ -21,14 +19,15 @@ import os
 import sys
 import time
 
+import numpy as np
 from dotenv import load_dotenv
 
 from langchain_community.document_loaders import WebBaseLoader
+from langchain_core.embeddings import Embeddings
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 from langchain_groq import ChatGroq
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_pinecone import PineconeVectorStore
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pinecone import Pinecone, ServerlessSpec
@@ -39,6 +38,31 @@ NAMESPACE = "galaxy-rag"
 EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 EMBED_DIM = 384
 LLM_MODEL = "openai/gpt-oss-120b"
+MODEL_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+
+
+class FastEmbedder(Embeddings):
+    """ONNX build of all-MiniLM-L6-v2 (no PyTorch, far less RAM than sentence-transformers).
+    Same model and 384 dims, so it works with your existing Pinecone index."""
+
+    def __init__(self, model_name=EMBED_MODEL, cache_dir=MODEL_CACHE):
+        from fastembed import TextEmbedding
+        self.model = TextEmbedding(model_name=model_name, cache_dir=cache_dir)
+
+    @staticmethod
+    def _norm(v):
+        v = np.asarray(v, dtype="float32")
+        return (v / (np.linalg.norm(v) + 1e-12)).tolist()
+
+    def embed_documents(self, texts):
+        return [self._norm(v) for v in self.model.embed(list(texts))]
+
+    def embed_query(self, text):
+        return self._norm(next(iter(self.model.embed([text]))))
+
+
+def get_embeddings():
+    return FastEmbedder()
 
 
 def check_env():
@@ -134,10 +158,7 @@ def main():
 
     check_env()
 
-    embeddings = HuggingFaceEmbeddings(
-        model_name=EMBED_MODEL,
-        encode_kwargs={"normalize_embeddings": True},
-    )
+    embeddings = get_embeddings()
     vectorstore = get_vectorstore(embeddings, reindex=args.reindex)
     retriever = vectorstore.as_retriever(search_kwargs={"k": args.k})
     chain = build_chain(retriever)

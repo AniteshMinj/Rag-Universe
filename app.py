@@ -11,9 +11,8 @@ from dotenv import load_dotenv
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
-from langchain_huggingface import HuggingFaceEmbeddings
 
-from rag_test import EMBED_MODEL, LLM_MODEL, SOURCE_URL, format_docs, get_vectorstore
+from rag_test import LLM_MODEL, SOURCE_URL, format_docs, get_embeddings, get_vectorstore
 
 load_dotenv()
 
@@ -27,12 +26,7 @@ if missing:
 
 @st.cache_resource(show_spinner="Loading embeddings and connecting to Pinecone...")
 def load_resources():
-    embeddings = HuggingFaceEmbeddings(
-        model_name=EMBED_MODEL,
-        encode_kwargs={"normalize_embeddings": True},
-    )
-    vectorstore = get_vectorstore(embeddings)
-    return vectorstore
+    return get_vectorstore(get_embeddings())
 
 
 vectorstore = load_resources()
