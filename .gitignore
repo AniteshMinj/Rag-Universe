@@ -1,0 +1,7 @@
+.env
+.venv/
+venv/
+__pycache__/
+models/
+*.pyc
+RAG_TEST.ipynb
